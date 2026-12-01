@@ -61,14 +61,15 @@ export default function Home() {
   const [nicho, setNicho] = useState("");
   const [cep, setCep] = useState("");
   const [cidade, setCidade] = useState("");
+  const [incluirVizinhas, setIncluirVizinhas] = useState(false);
   const [buscando, setBuscando] = useState(false);
+  const [statusBusca, setStatusBusca] = useState("");
   
   const [filtroLead, setFiltroLead] = useState("");
   const [leadSelecionado, setLeadSelecionado] = useState<Lead | null>(null);
   const [emailDestino, setEmailDestino] = useState("");
   const [enviandoEmail, setEnviandoEmail] = useState(false);
 
-  // Estados da Ação em Lote (Bulk Actions)
   const [selecionados, setSelecionados] = useState<string[]>([]);
   const [enviandoLote, setEnviandoLote] = useState(false);
   const [progressoLote, setProgressoLote] = useState({ atual: 0, total: 0 });
@@ -105,6 +106,33 @@ export default function Home() {
           setCidade(`${res.data.localidade} - ${res.data.uf}`);
         }
       } catch (error) { console.error("Erro ao buscar CEP", error); }
+    }
+  };
+
+  const buscarCidadesVizinhas = async (cidadeBase: string): Promise<string[]> => {
+    try {
+      const [nomeCidade, uf] = cidadeBase.split("-").map(s => s.trim());
+      const resMunicipios = await axios.get("https://servicodados.ibge.gov.br/api/v1/localidades/municipios");
+      
+      const alvo = resMunicipios.data.find((m: any) => 
+        m.nome.toLowerCase() === nomeCidade.toLowerCase() &&
+        (!uf || m.microrregiao.mesorregiao.UF.sigla.toLowerCase() === uf.toLowerCase())
+      );
+
+      if (!alvo) return [cidadeBase];
+
+      const microId = alvo.microrregiao.id;
+      const ufSigla = alvo.microrregiao.mesorregiao.UF.sigla;
+
+      const vizinhas = resMunicipios.data
+        .filter((m: any) => m.microrregiao.id === microId && m.id !== alvo.id)
+        .slice(0, 3)
+        .map((m: any) => `${m.nome} - ${ufSigla}`);
+
+      return [cidadeBase, ...vizinhas];
+    } catch (error) {
+      console.error("Erro ao buscar cidades vizinhas no IBGE", error);
+      return [cidadeBase];
     }
   };
 
@@ -161,16 +189,38 @@ export default function Home() {
   const iniciarProspeccao = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nicho.trim() || !cidade.trim()) return alert("Digite ou selecione o nicho e informe o CEP/Cidade!");
+    
     setBuscando(true);
     try {
-      await axios.post("https://prospectai-7cbh.onrender.com/api/prospectar", { nicho: nicho.trim(), cidade: cidade.trim(), maximo: 10, top: 10 });
-      await carregarLeads();
-      setNicho(""); setCidade(""); setCep("");
-    } catch (error) { alert("Erro ao buscar. Verifique o terminal do Python."); } 
-    finally { setBuscando(false); }
+      const listaCidades = incluirVizinhas 
+        ? await buscarCidadesVizinhas(cidade.trim()) 
+        : [cidade.trim()];
+
+      for (let i = 0; i < listaCidades.length; i++) {
+        const cidadeAtual = listaCidades[i];
+        setStatusBusca(`(${i + 1}/${listaCidades.length}) ${cidadeAtual}`);
+        
+        await axios.post("https://prospectai-7cbh.onrender.com/api/prospectar", { 
+          nicho: nicho.trim(), 
+          cidade: cidadeAtual, 
+          maximo: 10, 
+          top: 10 
+        });
+        
+        await carregarLeads();
+      }
+
+      setNicho(""); 
+      setCidade(""); 
+      setCep("");
+    } catch (error) { 
+      alert("Erro ao buscar. Verifique o terminal do Python."); 
+    } finally { 
+      setBuscando(false); 
+      setStatusBusca("");
+    }
   };
 
-  // Funções de Ação em Lote (Bulk Actions)
   const toggleLead = (id: string) => {
     setSelecionados(prev => prev.includes(id) ? prev.filter(l => l !== id) : [...prev, id]);
   };
@@ -390,15 +440,29 @@ export default function Home() {
             value={nicho} 
             onChange={e => setNicho(e.target.value)} 
             disabled={buscando} 
-            className="bg-transparent border-none outline-none text-sm text-white placeholder-slate-500 px-4 py-2 w-48 focus:ring-0 disabled:opacity-50"
+            className="bg-transparent border-none outline-none text-sm text-white placeholder-slate-500 px-4 py-2 w-44 focus:ring-0 disabled:opacity-50"
           />
           <div className="w-px h-6 bg-white/10"></div>
-          <input type="text" placeholder="CEP" value={cep} onChange={handleCepChange} maxLength={8} disabled={buscando} className="bg-transparent border-none outline-none text-sm text-white placeholder-slate-500 px-4 py-2 w-24 focus:ring-0 disabled:opacity-50 text-center"/>
+          <input type="text" placeholder="CEP" value={cep} onChange={handleCepChange} maxLength={8} disabled={buscando} className="bg-transparent border-none outline-none text-sm text-white placeholder-slate-500 px-3 py-2 w-24 focus:ring-0 disabled:opacity-50 text-center"/>
           <div className="w-px h-6 bg-white/10"></div>
-          <input type="text" placeholder="Cidade (Auto)" value={cidade} onChange={e => setCidade(e.target.value)} disabled={buscando} className="bg-transparent border-none outline-none text-sm text-orange-400 placeholder-slate-500 px-4 py-2 w-40 focus:ring-0 disabled:opacity-50 font-medium"/>
+          <input type="text" placeholder="Cidade (Auto)" value={cidade} onChange={e => setCidade(e.target.value)} disabled={buscando} className="bg-transparent border-none outline-none text-sm text-orange-400 placeholder-slate-500 px-3 py-2 w-36 focus:ring-0 disabled:opacity-50 font-medium"/>
           
-          <button type="submit" disabled={buscando} className="bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-bold py-2 px-5 rounded-xl text-sm flex items-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-orange-500/20">
-            {buscando ? <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div><span>Buscando...</span></> : <><Search size={16} /><span>Prospectar</span></>}
+          <button
+            type="button"
+            onClick={() => setIncluirVizinhas(!incluirVizinhas)}
+            disabled={buscando}
+            title="Incluir até 3 cidades vizinhas da mesma região"
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all shrink-0 disabled:opacity-50 ${
+              incluirVizinhas
+                ? "bg-orange-500/20 border-orange-500 text-orange-400"
+                : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+            }`}
+          >
+            {incluirVizinhas ? "+3 Vizinhas (ON)" : "+3 Vizinhas"}
+          </button>
+
+          <button type="submit" disabled={buscando} className="bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-bold py-2 px-5 rounded-xl text-sm flex items-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-orange-500/20 shrink-0">
+            {buscando ? <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div><span>{statusBusca || "Buscando..."}</span></> : <><Search size={16} /><span>Prospectar</span></>}
           </button>
         </form>
 
@@ -430,13 +494,28 @@ export default function Home() {
               placeholder="Digite ou escolha o nicho..."
               value={nicho} 
               onChange={e => setNicho(e.target.value)} 
-              className="bg-[#121212] border border-white/5 text-white placeholder-slate-500 rounded-lg p-3 text-sm focus:outline-none focus:border-orange-500"
+              disabled={buscando}
+              className="bg-[#121212] border border-white/5 text-white placeholder-slate-500 rounded-lg p-3 text-sm focus:outline-none focus:border-orange-500 disabled:opacity-50"
             />
             <div className="flex gap-2">
-              <input type="text" placeholder="CEP" value={cep} onChange={handleCepChange} maxLength={8} className="bg-[#121212] border border-white/5 text-white rounded-lg p-3 text-sm focus:outline-none focus:border-orange-500 w-1/3 text-center"/>
-              <input type="text" placeholder="Cidade" value={cidade} onChange={e => setCidade(e.target.value)} className="bg-[#121212] border border-white/5 text-orange-400 rounded-lg p-3 text-sm focus:outline-none focus:border-orange-500 w-2/3 font-medium"/>
+              <input type="text" placeholder="CEP" value={cep} onChange={handleCepChange} maxLength={8} disabled={buscando} className="bg-[#121212] border border-white/5 text-white rounded-lg p-3 text-sm focus:outline-none focus:border-orange-500 w-1/3 text-center disabled:opacity-50"/>
+              <input type="text" placeholder="Cidade" value={cidade} onChange={e => setCidade(e.target.value)} disabled={buscando} className="bg-[#121212] border border-white/5 text-orange-400 rounded-lg p-3 text-sm focus:outline-none focus:border-orange-500 w-2/3 font-medium disabled:opacity-50"/>
             </div>
-            <button type="submit" disabled={buscando} className="bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold p-3 rounded-lg flex justify-center items-center mt-1">Buscar Leads</button>
+            <button
+              type="button"
+              onClick={() => setIncluirVizinhas(!incluirVizinhas)}
+              disabled={buscando}
+              className={`p-2.5 rounded-lg text-xs font-bold border transition-all disabled:opacity-50 ${
+                incluirVizinhas
+                  ? "bg-orange-500/20 border-orange-500 text-orange-400"
+                  : "bg-[#121212] border-white/10 text-slate-400"
+              }`}
+            >
+              {incluirVizinhas ? "Raio Ativado: +3 Cidades Vizinhas" : "Ativar Raio (+3 Cidades Vizinhas)"}
+            </button>
+            <button type="submit" disabled={buscando} className="bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold p-3 rounded-lg flex justify-center items-center gap-2 mt-1 disabled:opacity-50">
+              {buscando ? <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div><span>{statusBusca || "Buscando..."}</span></> : "Buscar Leads"}
+            </button>
          </form>
       </div>
 
