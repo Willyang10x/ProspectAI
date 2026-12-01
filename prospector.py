@@ -24,7 +24,7 @@ if "GOOGLE_API_KEY" in os.environ:
 
 SEU_NOME = "Willyan Gabriel"
 SUA_OFERTA = "criação de sites e landing pages profissionais, focados em conversão e rápidos no celular"
-SEU_PORTFOLIO = "https://dev-willyan.netlify.app/"
+SEU_PORTFOLIO = "https://dev-willyan.site/"
 
 DATA_FILE = Path("leads.json")
 REDES_SOCIAIS = ("instagram.com", "facebook.com", "linktr.ee", "wa.me", "whatsapp.com",
