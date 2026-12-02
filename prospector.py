@@ -139,8 +139,9 @@ REGRAS:
 1. Apresente-se SEMPRE como {SEU_NOME}.
 2. Inclua o seu portfólio naturalmente: {SEU_PORTFOLIO}.
 3. NÃO use asteriscos (**) ou formatação markdown.
-4. Escreva abordagens frias (WhatsApp, Instagram e Email) curtas e humanas.
-5. BUSCA DO INSTAGRAM: Tente encontrar o URL oficial do Instagram do negócio fornecido usando as ferramentas de pesquisa (Google Search).
+4. Escreva abordagens frias (WhatsApp, Instagram e Email) curtas, humanas e escaneáveis.
+5. FORMATAÇÃO OBRIGATÓRIA DE PARÁGRAFOS: Em TODAS as mensagens ("whatsapp", "instagram", "email_corpo" e "followup"), separe os blocos de texto em parágrafos curtos usando quebra de linha dupla (\\n\\n) entre a saudação, o gancho/diagnóstico, a apresentação/portfólio e a pergunta final. Nunca escreva um bloco único corrido.
+6. BUSCA DO INSTAGRAM: Tente encontrar o URL oficial do Instagram do negócio fornecido usando as ferramentas de pesquisa (Google Search).
 
 Responda APENAS E EXCLUSIVAMENTE com o objeto JSON válido, sem texto antes ou depois, com estas chaves exatas: "whatsapp", "instagram", "instagram_url", "email_assunto", "email_corpo", "followup".
 Na chave "instagram_url", se encontrar o link oficial, coloque-o. Se NÃO tiver certeza absoluta do link, deixe a string VAZIA ("").
@@ -154,27 +155,43 @@ def mensagem_fallback(l: dict, nicho: str = "", cidade: str = "") -> dict:
            any(d in l["site"].lower() for d in REDES_SOCIAIS)
            else "e dei uma olhada no site de vocês, vejo espaço para melhorar")
            
-    zap = (f"Olá! Aqui é o {SEU_NOME}. {gancho}, {dor}. Trabalho com {SUA_OFERTA}. "
-           f"Você pode ver um pouco do meu trabalho em {SEU_PORTFOLIO}. "
-           "Posso te mostrar uma ideia rápida, sem compromisso? "
-           "Se não fizer sentido, é só avisar que não incomodo mais.")
+    zap = (
+        f"Olá! Tudo bem? Aqui é o {SEU_NOME}.\n\n"
+        f"{gancho}, {dor}.\n\n"
+        f"Trabalho com {SUA_OFERTA}. Você pode ver um pouco do meu trabalho em {SEU_PORTFOLIO}\n\n"
+        f"Posso te mostrar uma ideia rápida, sem compromisso? Se não fizer sentido, é só avisar que não incomodo mais."
+    )
+
+    insta = (
+        f"Olá! Aqui é o {SEU_NOME}.\n\n"
+        f"{gancho}, {dor}.\n\n"
+        f"Trabalho com {SUA_OFERTA} (portfólio: {SEU_PORTFOLIO}).\n\n"
+        f"Posso te mandar uma ideia rápida sem compromisso?"
+    )
            
     termo_busca = f"site:instagram.com {nome} {cidade}"
     url_pesquisa_google = f"https://www.google.com/search?q={quote(termo_busca)}"
     
-    # Adicionando um pequeno atraso mesmo no fallback para manter o ritmo seguro
     time.sleep(2)
     
     return {
         "whatsapp": zap,
-        "instagram": zap[:350],
+        "instagram": insta,
         "instagram_url": url_pesquisa_google,
         "email_assunto": f"Uma ideia para a presença online do(a) {nome}",
-        "email_corpo": f"Olá, tudo bem?\n\n{gancho}, {dor}.\n\nTrabalho com {SUA_OFERTA} e "
-                       f"gostaria de mostrar uma proposta enxuta.\n\nMeu portfólio: {SEU_PORTFOLIO}\n\nPosso enviar? "
-                       f"Se não for o momento, é só me avisar.\n\nAbraço,\n{SEU_NOME}",
-        "followup": f"Oi! Só retomando minha mensagem sobre o site do(a) {nome}. "
-                    "Faz sentido eu te mandar uma ideia? Se não, sem problemas!",
+        "email_corpo": (
+            f"Olá, tudo bem?\n\n"
+            f"{gancho}, {dor}.\n\n"
+            f"Trabalho com {SUA_OFERTA} e gostaria de mostrar uma proposta enxuta.\n\n"
+            f"Meu portfólio: {SEU_PORTFOLIO}\n\n"
+            f"Posso enviar? Se não for o momento, é só me avisar.\n\n"
+            f"Abraço,\n{SEU_NOME}"
+        ),
+        "followup": (
+            f"Oi! Tudo bem?\n\n"
+            f"Só retomando minha mensagem sobre o site do(a) {nome}.\n\n"
+            f"Faz sentido eu te mandar uma ideia? Se não, sem problemas!"
+        ),
     }
 
 def gerar_mensagens(l: dict, nicho: str, cliente) -> dict:
@@ -194,11 +211,9 @@ def gerar_mensagens(l: dict, nicho: str, cliente) -> dict:
                 config=types.GenerateContentConfig(
                     system_instruction=SYSTEM_PROMPT,
                     tools=[{"google_search": {}}]
-                    # Removido o response_mime_type pois não é suportado junto com tools
                 )
             )
             
-            # Limpa qualquer bloco markdown de código JSON que a IA possa retornar
             texto = resp.text.replace("```json", "").replace("```", "").strip()
             msgs = json.loads(texto)
             
@@ -210,7 +225,7 @@ def gerar_mensagens(l: dict, nicho: str, cliente) -> dict:
                 termo_busca = f"site:instagram.com {l['nome']} {cidade_lead}"
                 msgs["instagram_url"] = f"https://www.google.com/search?q={quote(termo_busca)}"
                 
-            time.sleep(4) # Pausa de 4 segundos para contornar o limite de 15 RPM da API Gemini
+            time.sleep(4)
             return msgs
             
         except Exception as e:
