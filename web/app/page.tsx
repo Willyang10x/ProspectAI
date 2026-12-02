@@ -5,7 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { 
   MessageCircle, Star, Globe, AlertCircle, Copy, 
   LayoutDashboard, Target, ServerCrash, Search, 
-  X, MapPin, Phone, Mail, Send, LogOut, Lock, User, Trash2
+  X, MapPin, Phone, Mail, Send, LogOut, Lock, User, Trash2, SkipForward, ExternalLink
 } from "lucide-react";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -74,6 +74,10 @@ export default function Home() {
   const [enviandoLote, setEnviandoLote] = useState(false);
   const [progressoLote, setProgressoLote] = useState({ atual: 0, total: 0 });
 
+  // Estados da Fila Rápida de WhatsApp
+  const [filaWhatsApp, setFilaWhatsApp] = useState<Lead[]>([]);
+  const [indiceFilaWpp, setIndiceFilaWpp] = useState(0);
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
@@ -92,9 +96,9 @@ export default function Home() {
   }, [session]);
 
   useEffect(() => {
-    if (leadSelecionado) document.body.style.overflow = 'hidden';
+    if (leadSelecionado || filaWhatsApp.length > 0) document.body.style.overflow = 'hidden';
     else document.body.style.overflow = 'auto';
-  }, [leadSelecionado]);
+  }, [leadSelecionado, filaWhatsApp]);
 
   const handleCepChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const valor = e.target.value.replace(/\D/g, '');
@@ -237,6 +241,49 @@ export default function Home() {
     }
   };
 
+  // Monta o link do WhatsApp mesmo se wa_link vier vazio do banco
+  const obterLinkWhatsApp = (lead: Lead) => {
+    if (lead.wa_link) return lead.wa_link;
+    const raw = (lead.whatsapp || lead.telefone || "").replace(/\D/g, "");
+    if (!raw) return "";
+    const numero = raw.startsWith("55") ? raw : `55${raw}`;
+    const texto = encodeURIComponent(lead.mensagens?.whatsapp || "");
+    return `https://wa.me/${numero}${texto ? `?text=${texto}` : ""}`;
+  };
+
+  const iniciarFilaWhatsApp = () => {
+    const validos = leads.filter(l => selecionados.includes(l.id) && obterLinkWhatsApp(l) !== "");
+    if (validos.length === 0) {
+      return alert("Nenhum dos leads selecionados possui número de WhatsApp/telefone válido!");
+    }
+    setFilaWhatsApp(validos);
+    setIndiceFilaWpp(0);
+  };
+
+  const enviarAtualEAvancarWpp = () => {
+    const atual = filaWhatsApp[indiceFilaWpp];
+    if (!atual) return;
+
+    const url = obterLinkWhatsApp(atual);
+    if (url) {
+      window.open(url, "_blank");
+    }
+
+    mudarStatus(atual.id, "contatado");
+    avancarFilaWpp();
+  };
+
+  const avancarFilaWpp = () => {
+    if (indiceFilaWpp + 1 < filaWhatsApp.length) {
+      setIndiceFilaWpp(prev => prev + 1);
+    } else {
+      setFilaWhatsApp([]);
+      setIndiceFilaWpp(0);
+      setSelecionados([]);
+      alert("Fila de disparos no WhatsApp concluída!");
+    }
+  };
+
   const dispararLote = async () => {
     const leadsParaEnviar = leads.filter(l => selecionados.includes(l.id) && l.email);
     
@@ -331,6 +378,7 @@ export default function Home() {
   };
 
   const leadsExibidos = leads.filter(l => l.nome.toLowerCase().includes(filtroLead.toLowerCase()));
+  const leadAtualFilaWpp = filaWhatsApp[indiceFilaWpp];
 
   if (loadingAuth) return (
     <div className="min-h-screen bg-[#0A0A0A] flex flex-col items-center justify-center gap-4">
@@ -519,28 +567,91 @@ export default function Home() {
          </form>
       </div>
 
-      {selecionados.length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-[#121212]/95 backdrop-blur-2xl border border-orange-500/40 shadow-[0_0_50px_rgba(249,115,22,0.15)] rounded-2xl px-6 py-4 flex items-center gap-6 z-50 animate-in slide-in-from-bottom-10 fade-in duration-300">
-          <div className="flex flex-col">
-            <span className="text-white font-black text-lg">{selecionados.length} selecionados</span>
-            <span className="text-slate-400 text-xs font-semibold">Leads prontos para envio</span>
+      {/* BARRA FLUTUANTE DE BULK ACTIONS */}
+      {selecionados.length > 0 && filaWhatsApp.length === 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-[#121212]/95 backdrop-blur-2xl border border-orange-500/40 shadow-[0_0_50px_rgba(249,115,22,0.15)] rounded-2xl px-6 py-4 flex flex-wrap items-center justify-center gap-4 z-50 animate-in slide-in-from-bottom-10 fade-in duration-300 w-[92%] max-w-2xl">
+          <div className="flex flex-col mr-2">
+            <span className="text-white font-black text-base sm:text-lg">{selecionados.length} selecionados</span>
+            <span className="text-slate-400 text-xs font-semibold">Escolha o canal de disparo</span>
           </div>
           
           <button 
+            onClick={iniciarFilaWhatsApp} 
+            disabled={enviandoLote}
+            className="bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold px-5 py-2.5 rounded-xl shadow-lg shadow-[#25D366]/20 flex items-center gap-2 disabled:opacity-50 transition-all text-sm"
+          >
+            <MessageCircle size={18} /> Fila WhatsApp
+          </button>
+
+          <button 
             onClick={dispararLote} 
             disabled={enviandoLote}
-            className="bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-bold px-6 py-2.5 rounded-xl shadow-lg flex items-center gap-2 disabled:opacity-50 disabled:cursor-wait transition-all"
+            className="bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-bold px-5 py-2.5 rounded-xl shadow-lg flex items-center gap-2 disabled:opacity-50 disabled:cursor-wait transition-all text-sm"
           >
             {enviandoLote ? (
               <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div> Enviando {progressoLote.atual}/{progressoLote.total}...</>
             ) : (
-              <><Mail size={18} /> Disparar E-mails em Massa</>
+              <><Mail size={18} /> E-mails em Massa</>
             )}
           </button>
           
           <button onClick={() => setSelecionados([])} disabled={enviandoLote} className="p-2 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white rounded-full transition-all disabled:opacity-50">
             <X size={20} />
           </button>
+        </div>
+      )}
+
+      {/* MODAL DA FILA RÁPIDA DE WHATSAPP */}
+      {leadAtualFilaWpp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setFilaWhatsApp([])}></div>
+          <div className="relative bg-[#121212] border border-[#25D366]/30 rounded-3xl w-full max-w-lg p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="bg-[#25D366]/20 p-2.5 rounded-xl text-[#25D366]">
+                  <MessageCircle size={22} />
+                </div>
+                <div>
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#25D366]">
+                    Fila WhatsApp • Lead {indiceFilaWpp + 1} de {filaWhatsApp.length}
+                  </span>
+                  <h3 className="text-lg font-black text-white leading-tight">{leadAtualFilaWpp.nome}</h3>
+                </div>
+              </div>
+              <button onClick={() => setFilaWhatsApp([])} className="p-2 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white rounded-full">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Telefone: <strong className="text-white">{leadAtualFilaWpp.whatsapp || leadAtualFilaWpp.telefone}</strong></span>
+                <button onClick={() => copiarTexto(leadAtualFilaWpp.mensagens?.whatsapp)} className="text-orange-400 hover:underline flex items-center gap-1">
+                  <Copy size={12} /> Copiar texto
+                </button>
+              </div>
+              <div className="bg-black/60 border border-white/10 rounded-2xl p-4 max-h-56 overflow-y-auto">
+                <p className="text-sm text-slate-300 whitespace-pre-wrap leading-relaxed">
+                  {leadAtualFilaWpp.mensagens?.whatsapp || "Sem mensagem gerada para este lead (abrirá chat vazio)."}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                onClick={avancarFilaWpp}
+                className="px-4 py-3 bg-white/5 hover:bg-white/10 text-slate-300 font-bold rounded-xl text-sm flex items-center gap-2 transition-colors"
+              >
+                <SkipForward size={16} /> Pular
+              </button>
+              <button
+                onClick={enviarAtualEAvancarWpp}
+                className="flex-1 bg-[#25D366] hover:bg-[#20bd5a] text-white font-black py-3 px-5 rounded-xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#25D366]/20 transition-all"
+              >
+                <ExternalLink size={18} /> Abrir WhatsApp & Avançar
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -643,8 +754,19 @@ export default function Home() {
             
             <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin scrollbar-thumb-white/10">
               <div className="flex flex-wrap gap-4">
-                {leadSelecionado.wa_link && (
-                  <a href={leadSelecionado.wa_link} target="_blank" className="flex items-center gap-2 bg-[#25D366]/10 text-[#25D366] hover:bg-[#25D366] hover:text-white border border-[#25D366]/20 px-4 py-2 rounded-xl text-sm font-bold transition-all"><MessageCircle size={18} /> Abrir no WhatsApp</a>
+                {obterLinkWhatsApp(leadSelecionado) && (
+                  <a 
+                    href={obterLinkWhatsApp(leadSelecionado)} 
+                    target="_blank" 
+                    onClick={() => {
+                      if ((leadSelecionado.status || "novo") === "novo") {
+                        mudarStatus(leadSelecionado.id, "contatado");
+                      }
+                    }}
+                    className="flex items-center gap-2 bg-[#25D366]/10 text-[#25D366] hover:bg-[#25D366] hover:text-white border border-[#25D366]/20 px-4 py-2 rounded-xl text-sm font-bold transition-all"
+                  >
+                    <MessageCircle size={18} /> Abrir no WhatsApp
+                  </a>
                 )}
                 
                 <button onClick={() => abrirInstagram(leadSelecionado)} className="flex items-center gap-2 bg-[#E1306C]/10 text-[#E1306C] hover:bg-[#E1306C] hover:text-white border border-[#E1306C]/20 px-4 py-2 rounded-xl text-sm font-bold transition-all">
